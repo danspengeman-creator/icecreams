@@ -349,6 +349,19 @@
     margin-top: 2px;
     font-style: italic;
   }
+  .flavor-row-clickable {
+    cursor: pointer;
+    transition: background 0.15s;
+    border-radius: 10px;
+  }
+  .flavor-row-clickable:active {
+    background: var(--vanilla);
+  }
+  .edit-pencil {
+    font-size: 0.75rem;
+    opacity: 0.55;
+    margin-left: 2px;
+  }
 
   .back-row {
     display: flex;
@@ -674,7 +687,7 @@ function placeHtml() {
     <div class="card">
       ${sorted.length === 0 ? `<div class="empty-state" style="padding:20px;"><div class="big-cone">🍨</div>No flavors yet for this place.</div>` :
         sorted.map((f, i) => `
-          <div class="flavor-row">
+          <div class="flavor-row flavor-row-clickable" data-edit-flavor="${f.id}" data-edit-place="${place.id}">
             <div class="flavor-name-wrap">
               <div class="flavor-rank ${i === 0 ? 'gold' : ''}">${i + 1}</div>
               <div>
@@ -682,7 +695,7 @@ function placeHtml() {
                 ${f.notes ? `<div class="flavor-notes">${escapeHtml(f.notes)}</div>` : ''}
               </div>
             </div>
-            <div class="flavor-score">${f.rating}/10 🍦</div>
+            <div class="flavor-score">${f.rating}/10 🍦 <span class="edit-pencil">✏️</span></div>
           </div>
         `).join('')
       }
@@ -712,13 +725,13 @@ function allFlavorsHtml() {
     <div class="card">
       ${all.length === 0 ? `<div class="empty-state" style="padding:20px;"><div class="big-cone">🍨</div>No flavors logged yet.</div>` :
         all.map(f => `
-          <div class="all-flavor-row">
+          <div class="all-flavor-row flavor-row-clickable" data-edit-flavor="${f.id}" data-edit-place="${f.placeId}">
             <div>
               <div class="all-flavor-name">${escapeHtml(f.name)}</div>
               <div class="all-flavor-place">${escapeHtml(f.placeName)}</div>
               ${f.notes ? `<div class="flavor-notes">${escapeHtml(f.notes)}</div>` : ''}
             </div>
-            <div class="flavor-score">${f.rating}/10 🍦</div>
+            <div class="flavor-score">${f.rating}/10 🍦 <span class="edit-pencil">✏️</span></div>
           </div>
         `).join('')
       }
@@ -757,6 +770,9 @@ function attachHomeHandlers() {
   if (backBtn) backBtn.onclick = () => { view.screen = 'home'; render(); };
   const addFlavorBtn = document.querySelector('[data-action="add-flavor-to-place"]');
   if (addFlavorBtn) addFlavorBtn.onclick = () => openVisitModal(view.placeId);
+  document.querySelectorAll('[data-edit-flavor]').forEach(el => {
+    el.onclick = () => openEditFlavorModal(el.dataset.editPlace, el.dataset.editFlavor);
+  });
 }
 
 document.getElementById('fabBtn').onclick = () => {
@@ -895,6 +911,120 @@ function openVisitModal(preselectPlaceId) {
     } catch (e) {
       console.error('save flavor failed', e);
       showError("That flavor didn't save to the database (" + e.message + "). It may not stick after a reload.");
+    }
+  };
+}
+
+function openEditFlavorModal(placeId, flavorId) {
+  const place = state.places.find(p => p.id === placeId);
+  if (!place) return;
+  const flavor = place.flavors.find(f => f.id === flavorId);
+  if (!flavor) return;
+
+  document.getElementById('modalOverlay').classList.remove('hidden');
+  const modal = document.getElementById('modalContent');
+  let rating = flavor.rating;
+
+  modal.innerHTML = `
+    <h2>✏️ Edit this visit</h2>
+    <div class="field">
+      <label>Place</label>
+      <input type="text" value="${escapeHtml(place.name)}" disabled style="opacity:0.6;">
+    </div>
+    <div class="field">
+      <label>Flavor</label>
+      <input type="text" id="editFlavorNameInput" value="${escapeHtml(flavor.name)}">
+    </div>
+    <div class="field">
+      <label>Rating</label>
+      <div class="mascot-row">
+        <span class="mascot-face" id="mascotFace">🙂</span>
+        <div class="mascot-bubble" id="mascotBubble">Pretty tasty!</div>
+      </div>
+      <div class="rating-label" id="ratingLabel">${rating} / 10</div>
+      <div class="cone-picker" id="conePicker"></div>
+    </div>
+    <div class="field">
+      <label>Notes (optional)</label>
+      <input type="text" id="editNotesInput" value="${escapeHtml(flavor.notes || '')}">
+    </div>
+    <button class="btn" id="saveEditBtn">Save changes</button>
+    <div style="height:10px;"></div>
+    <button class="btn ghost" style="width:100%;" id="deleteFlavorBtn">🗑️ Delete this entry</button>
+  `;
+
+  function updateMascot() {
+    const m = mascotForRating(rating);
+    const faceEl = document.getElementById('mascotFace');
+    faceEl.textContent = m.face;
+    faceEl.className = 'mascot-face' + (m.cls ? ' ' + m.cls : '');
+    document.getElementById('mascotBubble').textContent = m.line;
+  }
+
+  const picker = document.getElementById('conePicker');
+  function drawCones() {
+    picker.innerHTML = '';
+    for (let i = 1; i <= 10; i++) {
+      const b = document.createElement('button');
+      b.className = 'cone-btn' + (i <= rating ? ' lit' : '');
+      b.textContent = '🍦';
+      b.onclick = () => { rating = i; document.getElementById('ratingLabel').textContent = rating + ' / 10'; drawCones(); updateMascot(); };
+      picker.appendChild(b);
+    }
+  }
+  drawCones();
+  updateMascot();
+
+  document.getElementById('saveEditBtn').onclick = async () => {
+    const name = document.getElementById('editFlavorNameInput').value.trim();
+    const notes = document.getElementById('editNotesInput').value.trim();
+    if (!name) return;
+
+    const previous = { name: flavor.name, rating: flavor.rating, notes: flavor.notes };
+    flavor.name = name;
+    flavor.rating = rating;
+    flavor.notes = notes;
+    closeModal();
+    render();
+
+    try {
+      const res = await fetch(WORKER + '/flavor/' + flavorId, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, rating, notes }),
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || ('status ' + res.status));
+      }
+      hideError();
+    } catch (e) {
+      console.error('update flavor failed', e);
+      flavor.name = previous.name;
+      flavor.rating = previous.rating;
+      flavor.notes = previous.notes;
+      render();
+      showError("That change didn't save (" + e.message + "). Try again.");
+    }
+  };
+
+  document.getElementById('deleteFlavorBtn').onclick = async () => {
+    const idx = place.flavors.findIndex(f => f.id === flavorId);
+    const removed = idx > -1 ? place.flavors.splice(idx, 1)[0] : null;
+    closeModal();
+    render();
+    try {
+      const res = await fetch(WORKER + '/flavor/' + flavorId, { method: 'DELETE' });
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || ('status ' + res.status));
+      }
+      hideError();
+    } catch (e) {
+      console.error('delete flavor failed', e);
+      if (removed) place.flavors.splice(idx, 0, removed);
+      render();
+      showError("That entry didn't delete (" + e.message + "). Try again.");
     }
   };
 }
